@@ -3,10 +3,11 @@
 import os
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from miniagent import Agent, Memory, MockProvider, ToolRegistry, tool
+from miniagent import Agent, AnthropicProvider, Memory, MockProvider, ToolRegistry, tool
 
 
 @tool
@@ -48,6 +49,23 @@ class TestAgentLoop(unittest.TestCase):
         out = self._agent().run("Calculate 123 * 456")
         self.assertIn("56088", out)
 
+    def test_mock_uses_only_current_turn_observations(self):
+        agent = self._agent()
+        self.assertEqual(agent.run("Calculate 2 + 3"), "The result is 5.")
+        self.assertEqual(agent.run("Calculate 6 * 7"), "The result is 42.")
+        self.assertEqual(agent.run("hello"), "hello")
+
+    @patch("miniagent.providers._post")
+    def test_anthropic_receives_tool_observation(self, post):
+        post.side_effect = [
+            {"content": [{"type": "text", "text": "Action: calculator\nAction Input: 2 + 3"}]},
+            {"content": [{"type": "text", "text": "Final Answer: 5"}]},
+        ]
+        agent = Agent(AnthropicProvider(api_key="test"), tools=ToolRegistry([calculator]))
+        self.assertEqual(agent.run("Calculate 2 + 3"), "5")
+        messages = post.call_args.args[2]["messages"]
+        self.assertEqual(messages[-1], {"role": "user", "content": "Observation: 5"})
+
     def test_unknown_tool_is_handled(self):
         # MockProvider only emits calculator/search; with no tools it must not crash.
         agent = Agent(MockProvider(), tools=ToolRegistry(), memory=Memory(), max_steps=3)
@@ -56,9 +74,10 @@ class TestAgentLoop(unittest.TestCase):
         self.assertTrue(len(out) > 0)
 
     def test_memory_records_observation(self):
-        agent = self._agent()
+        memory = Memory()
+        agent = Agent(MockProvider(), tools=ToolRegistry([calculator]), memory=memory)
         agent.run("Calculate 2 + 3")
-        roles = [m["role"] for m in agent.memory.get_context()]
+        roles = [m["role"] for m in memory.get_context()]
         self.assertIn("system", roles)  # Observation line was appended
 
 

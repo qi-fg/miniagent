@@ -48,7 +48,7 @@ class Agent:
     ) -> None:
         self.provider = provider
         self.tools = tools or ToolRegistry()
-        self.memory = memory or Memory()
+        self.memory = memory if memory is not None else Memory()
         self.max_steps = max_steps
         self.system_prompt = system_prompt or DEFAULT_SYSTEM
 
