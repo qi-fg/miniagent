@@ -36,23 +36,15 @@ class MockProvider:
     """
 
     def complete(self, system: str, history: list[dict[str, Any]]) -> str:
-        has_obs = any(
-            m["role"] == "system" and m["content"].startswith("Observation:")
-            for m in history
-        )
-        last_user = next(
-            (m["content"] for m in reversed(history) if m["role"] == "user"), ""
-        )
+        last_user = ""
+        for message in reversed(history):
+            if message["role"] == "user":
+                last_user = message["content"]
+                break
+            if message["role"] == "system" and message["content"].startswith("Observation:"):
+                val = message["content"].removeprefix("Observation:").strip()
+                return f"Final Answer: The result is {val}."
         low = last_user.lower()
-
-        if has_obs:
-            obs = [
-                m["content"]
-                for m in history
-                if m["role"] == "system" and m["content"].startswith("Observation:")
-            ][-1]
-            val = obs.replace("Observation:", "", 1).strip()
-            return f"Final Answer: The result is {val}."
 
         if ("calculate" in low or "compute" in low or "^" in low) and re.search(
             r"\d", low
@@ -121,11 +113,14 @@ class AnthropicProvider:
         self.model = model
 
     def complete(self, system: str, history: list[dict[str, Any]]) -> str:
-        messages = [
-            {"role": m["role"], "content": m["content"]}
-            for m in history
-            if m["role"] in ("user", "assistant")
-        ]
+        messages = []
+        for m in history:
+            role = m["role"]
+            if role == "system" and m["content"].startswith("Observation:"):
+                # Anthropic accepts system instructions only at the top level.
+                role = "user"
+            if role in ("user", "assistant"):
+                messages.append({"role": role, "content": m["content"]})
         data = _post(
             "https://api.anthropic.com/v1/messages",
             {
